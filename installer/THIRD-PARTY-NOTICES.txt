@@ -1,0 +1,33 @@
+Telemetry Tamer - third-party notices
+=====================================
+
+Telemetry Tamer is under the MIT license; see LICENSE.txt. TelemetryTamer.exe also contains the
+following third-party code.
+
+.NET runtime and libraries
+--------------------------
+Copyright (c) .NET Foundation and Contributors.
+MIT license; see dotnet-LICENSE.txt. The .NET runtime includes components from other projects,
+which are listed with their licenses in dotnet-THIRD-PARTY-NOTICES.txt.
+
+Microsoft C runtime
+-------------------
+Copyright (c) Microsoft Corporation.
+The Microsoft Visual C++ build tools link parts of Microsoft's C runtime library into
+TelemetryTamer.exe, as they do for other Windows programs built with them. The rest of the C
+runtime, the Universal C Runtime, is part of Windows and is not included.
+
+That code is Microsoft Distributable Code under the Microsoft Visual Studio license terms. It is
+not covered by Telemetry Tamer's MIT license. If you pass TelemetryTamer.exe on, Microsoft's
+conditions for that code apply: do not alter Microsoft's copyright, trademark or patent notices; do
+not use Microsoft's trademarks in your program's name or in a way that suggests your program comes
+from or is endorsed by Microsoft; do not distribute the code to run on platforms other than
+Microsoft's; do not include it in malicious, deceptive or unlawful programs; and make sure anyone
+you pass it to agrees to terms that protect it at least as much as Microsoft's own terms do. These
+conditions apply only to Microsoft's code, not to Telemetry Tamer's own code.
+
+The installer
+-------------
+The installer (not the program) is built with NSIS, the Nullsoft Scriptable Install System,
+https://nsis.sourceforge.io, under the zlib/libpng license. Only its zlib/libpng-licensed parts are
+used.

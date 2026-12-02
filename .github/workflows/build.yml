@@ -1,0 +1,79 @@
+name: Build
+
+# Builds the installer and the portable zip on GitHub's machines and tests the installer there. For a
+# version tag (v1.2.3) it also attaches both to a draft release, which is published by hand on GitHub.
+# Releases are only ever built here.
+#
+# Every action is pinned to a full commit SHA. Nothing has permissions by default; only the release
+# job may write, and only repository contents. No secrets are needed: the release job uses the token
+# GitHub gives every workflow run.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the installer and the portable zip
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.Substring(1) } else { "0.0.0-ci.$env:GITHUB_RUN_NUMBER" }
+          ./tools/build-release.ps1 -Version $version
+
+      - name: Test the installer
+        shell: pwsh
+        run: ./tools/test-installer.ps1 -Setup (Get-ChildItem dist -Filter '*-setup-win-x64.exe').FullName
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: telemetry-tamer
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: telemetry-tamer
+          path: dist
+
+      - name: Create a draft release with the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          **Downloads**
+
+          - `TelemetryTamer-<version>-setup-win-x64.exe`: the installer. Installs for your account only, without administrator rights, and asks whether Telemetry Tamer should start when you sign in.
+          - `TelemetryTamer-<version>-portable-win-x64.zip`: the portable version. Unzip it anywhere and run `TelemetryTamer.exe`; it asks about starting with Windows the first time.
+          - `SHA256SUMS.txt`: SHA-256 checksums of both files.
+
+          The files are not code-signed, so Windows SmartScreen may warn the first time you run them: choose **More info**, then **Run anyway**. They were built from this tag by the Build workflow on GitHub's machines.
+          EOF
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Telemetry Tamer ${TAG#v}" --notes-file notes.md

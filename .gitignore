@@ -1,0 +1,23 @@
+# Build output (contains absolute paths of the machine that built it)
+[Bb]in/
+[Oo]bj/
+publish/
+dist/
+artifacts/
+TestResults/
+*.binlog
+
+# Editors and tools
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# Logs, dumps and operating system files
+*.log
+*.dmp
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <Version>1.0.0</Version>
+    <Product>Telemetry Tamer</Product>
+    <AssemblyTitle>Telemetry Tamer</AssemblyTitle>
+    <Description>Watches Windows telemetry and privacy settings and tells you when they drift.</Description>
+    <Copyright>Copyright (c) 2026 sudo-csmith. MIT license.</Copyright>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>

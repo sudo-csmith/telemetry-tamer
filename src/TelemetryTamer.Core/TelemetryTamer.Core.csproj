@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>TelemetryTamer.Core</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TelemetryTamer.Tests" />
+    <!-- The engine never uses the network, so it does not even import the HTTP namespace. -->
+    <Using Remove="System.Net.Http" />
+  </ItemGroup>
+
+</Project>
