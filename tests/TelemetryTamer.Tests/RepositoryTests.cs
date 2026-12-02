@@ -55,7 +55,7 @@ public class RepositoryTests
         Assert.Fail("The check list in README.md does not match the catalog. Run the tests with TELEMETRYTAMER_UPDATE_README=1 to regenerate it.");
     }
 
-    /// <summary>Every check: what it reads (in the order the app reads it) and what Fix can change.</summary>
+    /// <summary>Every check by name and profile, with what the setting does in one line.</summary>
     internal static string CheckList()
     {
         IReadOnlyList<Check> all = Catalog.All;
@@ -78,187 +78,54 @@ public class RepositoryTests
 
     private static void AppendCheck(StringBuilder sb, Check check)
     {
-        sb.Append("- **").Append(check.Title).Append("** (").Append(TierInfo.Name(check.Tier))
-          .Append(", `").Append(check.Id).Append("`): ").Append(check.Summary).Append('\n');
-
-        if (Applicability(check) is { } applies) sb.Append("  - Applies ").Append(applies).Append(".\n");
-        sb.Append("  - Reads: ").Append(string.Join("; ", Reads(check))).Append(".\n");
-
-        List<string> changes = DescribeFixes(check.PossibleFixes());
-        if (changes.Count == 0) sb.Append("  - Fix: none automatic.\n");
-        else if (changes.Count == 1) sb.Append("  - Fix: ").Append(changes[0]).Append(".\n");
-        else sb.Append("  - Fix, only what is needed: ").Append(string.Join("; ", changes)).Append(".\n");
-
-        if ((check.ManualFix ?? check.SettingsPath) is { } byHand) sb.Append("  - By hand: ").Append(ByHand(byHand)).Append('\n');
-        if (check.DocUrl is { } url) sb.Append("  - Learn more opens: ").Append(url).Append('\n');
+        sb.Append("- **").Append(check.Title).Append("** (").Append(TierInfo.Name(check.Tier));
+        int build = check.AppliesWhen is { } applies ? LowestBuild(applies) : 0;
+        if (build > 0) sb.Append(", ").Append(WindowsVersion(build)).Append(" and later");
+        sb.Append("): ").Append(FirstSentence(check.Summary)).Append('\n');
     }
 
-    /// <summary>When the check applies, or null when it always does.</summary>
-    private static string? Applicability(Check check)
+    /// <summary>The first sentence of a check's summary: what the setting does, in one line.</summary>
+    private static string FirstSentence(string summary)
     {
-        if (check.AppliesWhen is not { } applies) return null;
-
-        var parts = new List<string>();
-        int lowest = LowestBuild(applies);
-        if (lowest > 0) parts.Add("on Windows build " + lowest + Release(lowest) + " and later");
-
-        var recorder = new RecordingSystem { Exists = false, Applicability = true };
-        applies(recorder);
-        if (recorder.Reads.Count == 1) parts.Add("only if " + recorder.Reads[0] + " exists");
-        else if (recorder.Reads.Count > 1) parts.Add("only if one of these exists: " + string.Join("; ", recorder.Reads));
-        return parts.Count == 0 ? null : string.Join(", and ", parts);
+        var m = Regex.Match(summary, @"^.+?[.!?](?=\s+[A-Z""(]|$)", RegexOptions.Singleline);
+        return m.Success ? m.Value : summary;
     }
 
+    /// <summary>The lowest Windows build the check applies on, or 0 when it applies on every build.</summary>
     private static int LowestBuild(Func<ISystemReader, bool> applies)
     {
-        if (applies(new RecordingSystem { Exists = true, Build = 0 })) return 0;
+        if (applies(new PlainSystem { Build = 0 })) return 0;
         int low = 0, high = 100_000;
         while (high - low > 1)
         {
             int mid = (low + high) / 2;
-            if (applies(new RecordingSystem { Exists = true, Build = mid })) high = mid;
+            if (applies(new PlainSystem { Build = mid })) high = mid;
             else low = mid;
         }
         return high;
     }
 
-    private static string Release(int build) => build switch
+    private static string WindowsVersion(int build) => build switch
     {
-        22000 => " (Windows 11 21H2)",
-        22621 => " (Windows 11 22H2)",
-        22631 => " (Windows 11 23H2)",
-        26100 => " (Windows 11 24H2)",
-        26200 => " (Windows 11 25H2)",
-        _ => "",
+        22000 => "Windows 11 21H2",
+        22621 => "Windows 11 22H2",
+        22631 => "Windows 11 23H2",
+        26100 => "Windows 11 24H2",
+        26200 => "Windows 11 25H2",
+        _ => "Windows build " + build,
     };
 
-    /// <summary>Everything the check's probes read on a machine where none of it is set.</summary>
-    private static List<string> Reads(Check check)
+    /// <summary>A machine on a given build where every file and key exists and nothing is set.</summary>
+    private sealed class PlainSystem : ISystemReader
     {
-        var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Probe p in check.Probes.SelectMany(Flatten))
-        {
-            if (p is JsonFileProbe { Setting.Length: > 0 } json) settings[json.FilePath] = json.Setting;
-            if (p is TextFileProbe { Setting.Length: > 0 } text) settings[text.FilePath] = text.Setting;
-        }
-
-        var recorder = new RecordingSystem { Exists = false, FileSettings = settings };
-        foreach (Probe p in check.Probes) p.Evaluate(recorder);
-        Assert.NotEmpty(recorder.Reads);
-        return recorder.Reads;
-    }
-
-    private static IEnumerable<Probe> Flatten(Probe p) => p is FirstConfiguredProbe first ? first.Inner.SelectMany(Flatten) : [p];
-
-    /// <summary>One entry per thing changed. A value that is set differently depending on the PC is one entry.</summary>
-    private static List<string> DescribeFixes(IReadOnlyList<FixOp> fixes)
-    {
-        var result = new List<string>();
-        foreach (IGrouping<string, FixOp> group in fixes.GroupBy(f => f.TargetId, StringComparer.OrdinalIgnoreCase))
-        {
-            List<FixOp> ops = group.ToList();
-            if (ops.Count > 1 && ops.All(o => o is SetRegistryValue))
-            {
-                var first = (SetRegistryValue)ops[0];
-                result.Add("set " + Registry(first.Path) + " to " + string.Join(" or ", ops.Cast<SetRegistryValue>().Select(o => o.Data.Display)) +
-                    ", depending on the PC" + (first.NeedsAdmin ? " (administrator)" : ""));
-            }
-            else
-            {
-                result.AddRange(ops.Select(Describe));
-            }
-        }
-        return result;
-    }
-
-    private static string Describe(FixOp op)
-    {
-        string text = op switch
-        {
-            SetRegistryValue { Path: { Hive: RegHive.CurrentUser, Key: "Environment" } } env =>
-                "set your environment variable `" + env.Path.Name + "` to " + env.Data.Display + " (in `HKCU\\Environment`)",
-            SetRegistryValue reg => "set " + Registry(reg.Path) + " to " + reg.Data.Display,
-            SetServiceStartup { Start: ServiceStart.Disabled } svc => "set service `" + svc.Service + "` to Disabled and stop it",
-            SetServiceStartup svc => "set service `" + svc.Service + "` to start " + svc.Start,
-            SetTaskEnabled task => (task.Enabled ? "enable" : "disable") + " scheduled task `" + task.TaskPath + "`",
-            SetJsonProperty json => "set `" + json.Property.Replace("/", " > ") + "` to `" + json.Literal + "` in file `" + json.File +
-                "`, leaving the rest of the file as it was",
-            _ => op.Describe(),
-        };
-        return text + (op.NeedsAdmin ? " (administrator)" : "");
-    }
-
-    private static string ByHand(string text)
-    {
-        foreach (string prefix in new[] { "Or by hand: ", "Or " })
-        {
-            if (text.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                text = text[prefix.Length..];
-                return char.ToUpperInvariant(text[0]) + text[1..];
-            }
-        }
-        return text;
-    }
-
-    private static string Registry(RegPath path) => "`" + path + "`" + View(path.View);
-
-    private static string View(RegView view) => view == RegView.Wow32 ? " (32-bit view)" : "";
-
-    /// <summary>A machine where nothing is set. It notes every read, in order, once.</summary>
-    private sealed class RecordingSystem : ISystemReader
-    {
-        public List<string> Reads { get; } = [];
-        public bool Exists { get; init; }
-
-        /// <summary>True while asking whether a check applies: presence tests are then the point, not a side note.</summary>
-        public bool Applicability { get; init; }
         public int Build { get; init; } = 26200;
-        public IReadOnlyDictionary<string, string> FileSettings { get; init; } = new Dictionary<string, string>();
-
         public OsInfo Os => new(Build, 1000, "25H2", "Professional", "Windows 10 Pro");
-
-        private void Add(string read)
-        {
-            if (!Reads.Contains(read)) Reads.Add(read);
-        }
-
-        public RegRead ReadValue(in RegPath path)
-        {
-            Add(Registry(path));
-            return RegRead.Missing;
-        }
-
-        public bool KeyExists(RegHive hive, string key, RegView view = RegView.Native)
-        {
-            string name = "key `" + (hive == RegHive.LocalMachine ? "HKLM" : "HKCU") + "\\" + key + "`" + View(view);
-            Add(Applicability ? name : "whether " + name + " exists");
-            return Exists;
-        }
-
-        public ServiceInfo QueryService(string name)
-        {
-            Add("service `" + name + "`");
-            return ServiceInfo.Missing;
-        }
-
-        public TaskInfo QueryTask(string path)
-        {
-            Add("scheduled task `" + path + "`");
-            return TaskInfo.Missing;
-        }
-
-        public bool PathExists(string path)
-        {
-            Add(Applicability ? "`" + path + "`" : "whether `" + path + "` exists");
-            return Exists;
-        }
-
-        public FileRead ReadFile(string path, int maxBytes)
-        {
-            Add("file `" + path + "`" + (FileSettings.TryGetValue(path, out string? setting) ? ", setting `" + setting + "`" : ""));
-            return FileRead.Missing;
-        }
+        public RegRead ReadValue(in RegPath path) => RegRead.Missing;
+        public bool KeyExists(RegHive hive, string key, RegView view = RegView.Native) => true;
+        public ServiceInfo QueryService(string name) => ServiceInfo.Missing;
+        public TaskInfo QueryTask(string path) => TaskInfo.Missing;
+        public bool PathExists(string path) => true;
+        public FileRead ReadFile(string path, int maxBytes) => FileRead.Missing;
     }
 
     // ---- Network ---------------------------------------------------------------------------------
